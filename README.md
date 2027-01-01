@@ -18,7 +18,7 @@ To update it later: `npx skills update -g`
 - Python 3.9 or newer, no extra packages
 - Chrome, Edge, Brave or Chromium
 
-It works on Linux, Mac and Windows and finds the browser by itself. If yours is in an unusual place, set `PROPSEARCH_BROWSER` to its full path.
+It finds the browser by itself. If yours is in an unusual place, set `PROPSEARCH_BROWSER` to its full path.
 
 ## Use
 

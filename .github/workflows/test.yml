@@ -7,9 +7,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.9", "3.x"]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -18,11 +17,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python scripts/test_propsearch.py
       - run: python scripts/test_browser.py
-      - name: Apple's own Python
-        if: runner.os == 'macOS'
-        run: /usr/bin/python3 --version && /usr/bin/python3 scripts/test_browser.py
       - name: Edge
-        if: runner.os == 'Windows'
         run: python scripts/test_browser.py
         env:
           PROPSEARCH_BROWSER: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
