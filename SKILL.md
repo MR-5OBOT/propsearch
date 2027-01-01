@@ -59,7 +59,7 @@ The PDF prints the quotes under each trading rule, so keep them to the one sente
 {
  "firm": "The5ers", "sites": ["the5ers.com"], "topic": "Summer plan", "question": "the user's question, in short",
  "headline": "The finding in one short sentence", "note": "optional: discounts, sizes that don't exist",
- "country": ["Morocco", "Moroccan"],
+ "country": ["Brazil", "Brazilian"],
  "access": [{"firm": "The5ers", "status": "Not on the banned list", "text": "", "proof": []}],
  "plans": [{"name": "$100K, 1 Step", "price": "$249", "check": false, "unit": "%", "max_loss": 6, "daily_loss": 3, "targets": [10], "proof": []}],
  "sheets": [{"title": "$100K, 1 Step", "sub": "$249, paid once.", "columns": ["Phase 1", "Funded"],

@@ -10,7 +10,7 @@ TAB = "tab_title: $100K ... row_label: Price val_text: $249"
 
 
 def rep(price="$249", quote=TAB, text="Cap $2K", tq="cap $2,000 per cycle"):
-    return {"headline": "One plan", "sites": ["x.com"], "country": ["Morocco", "Moroccan"], "access": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "$100K", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
+    return {"headline": "One plan", "sites": ["x.com"], "country": ["Brazil", "Brazilian"], "access": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "$100K", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
             "rules": [{"rule": "Cap", "status": "Limited", "text": text, "proof": [[U, tq]]}, {"rule": "Margin", "status": "Not stated"}]}
 
 
@@ -20,19 +20,19 @@ assert p.check(rep(quote=TAB[:-1]), pages)  # cut number is not a match
 assert p.check(rep(text="Cap $3K"), pages)
 assert p.check({**rep(), "rules": [{"rule": "News", "status": "Allowed", "text": "Yes"}]}, pages)  # claim without proof
 assert p.check({**rep(), "headline": "Only $99"}, pages)
-def live(status, proof, text=BAN, country=("Morocco", "Moroccan")):
+def live(status, proof, text=BAN, country=("Brazil", "Brazilian")):
     """What the check says about someone living in this country."""
     return p.check({**rep(), "country": list(country), "access": [{"firm": "A", "status": status, "proof": proof}]}, {U: pages[U].replace(p.norm(BAN), p.norm(text))})
 
 
 assert p.check({**rep(), "country": None}, pages) and p.check({**rep(), "access": []}, pages)  # the country must be asked and answered
 assert not p.check({**rep(), "country": [], "access": []}, pages)  # the user doesn't want to say
-assert p.check({**rep(), "country": []}, pages) and not p.check({**rep(), "country": "Morocco"}, pages)
+assert p.check({**rep(), "country": []}, pages) and not p.check({**rep(), "country": "Brazil"}, pages)
 assert live("Not stated", [], country=["المغرب"])  # a name no page would use
 assert not live("Not stated", []) and live("Accepted", [[U, BAN]])  # "Accepted" must name the country
-assert live("Not on the banned list", [[U, BAN]], BAN + ", Morocco")  # list quoted without its last country
-assert not live("Not on the banned list", [[U, "Cuba ... Syria"]]) and live("Not on the banned list", [[U, "Cuba ... Syria"]], "Cuba, Morocco, Syria")
-assert not live("Not accepted", [[U, "Syria, Morocco"]], BAN + ", Morocco")
+assert live("Not on the banned list", [[U, BAN]], BAN + ", Brazil")  # list quoted without its last country
+assert not live("Not on the banned list", [[U, "Cuba ... Syria"]]) and live("Not on the banned list", [[U, "Cuba ... Syria"]], "Cuba, Brazil, Syria")
+assert not live("Not accepted", [[U, "Syria, Brazil"]], BAN + ", Brazil")
 assert live("Not accepted", [[U, "Syria"]], country=["Spain"]) and not live("Not accepted", [[U, BAN]], country=["Iran"])
 usa = ["United States", "USA", "U.S."]
 assert not live("Not accepted", [[U, "Syria, U.S. residents"]], BAN + ", U.S. residents", usa) and not live("Not on the banned list", [[U, BAN]], BAN + ". Contact us", usa)
@@ -48,7 +48,7 @@ assert not p.shows("$199", "Fee is €199") and not p.shows("$5", "5%") and not 
 
 def why(text, **part):
     """What the check says about one part of a report, on a page with this text."""
-    return p.check({"headline": "h", "sites": ["x.com"], "country": ["Morocco"], "access": rep()["access"], **part}, {U: p.norm(BAN + ". " + "x " * 900 + text)})
+    return p.check({"headline": "h", "sites": ["x.com"], "country": ["Brazil"], "access": rep()["access"], **part}, {U: p.norm(BAN + ". " + "x " * 900 + text)})
 
 
 def plan(text, name, price, quote):
