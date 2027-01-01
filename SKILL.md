@@ -8,6 +8,7 @@ argument-hint: "<any firm or url> <plan and size> [prices | rules | payouts | ev
 
 Answer a question about a prop firm's plans from its official website only, then print the PDF.
 `scripts/propsearch.py` and the files below sit next to this SKILL.md. Use the full path to the script.
+The commands say `python3`. On Windows use `python` or `py -3` if that is the one that works.
 Aim for about 2 minutes. Run independent commands at the same time.
 
 ## Hard rules

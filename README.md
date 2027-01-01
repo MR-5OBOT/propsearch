@@ -15,14 +15,10 @@ To update it later: `npx skills update -g`
 ## You need
 
 - Node, only to install
-- Python 3, no extra packages
-- A Chromium browser: Chrome, Chromium or Brave
+- Python 3.9 or newer, no extra packages
+- Chrome, Edge, Brave or Chromium
 
-On Mac and Windows, set `PROPSEARCH_BROWSER` to the full path of your browser. On Mac with Chrome:
-
-```
-export PROPSEARCH_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-```
+It works on Linux, Mac and Windows and finds the browser by itself. If yours is in an unusual place, set `PROPSEARCH_BROWSER` to its full path.
 
 ## Use
 
@@ -45,6 +41,7 @@ The PDF is saved in `Documents/propsearch`.
 
 ```
 python3 scripts/test_propsearch.py
+python3 scripts/test_browser.py
 ```
 
 [MIT license](LICENSE)
