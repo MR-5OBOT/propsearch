@@ -285,10 +285,19 @@ def question(quote):
     return bool(re.match(r"(?:can|could|is|are|do|does|may|whether)\b", norm(quote))) and "?" not in quote.strip()[:-1]
 
 
-def near(quote, text):
-    """Is Morocco named in the quoted list or just around it?"""
-    i = text.find(norm(quote))
-    return i < 0 or "morocc" in text[max(0, i - 800):i + len(norm(quote)) + 800]
+OTHERS = "".join(rf"(?<!\b{w} )" for w in ("south", "north", "northern", "equatorial", "new", "american", "british"))
+
+
+def names(country, text):
+    """Is the country named here? Niger is not Nigeria, and Sudan is not South Sudan."""
+    words = "|".join(re.escape(norm(c)) for c in country if norm(c))
+    return bool(re.search(rf"{OTHERS}(?<!\S)(?:{words})(?!\S)(?! bissau)", norm(text)))
+
+
+def near(country, quote, text):
+    """Is the country named in the quoted list or just around it?"""
+    m = on_page(quote, text)
+    return bool(m) and names(country, text[max(0, m.start() - 800):m.end() + 800])
 
 
 def check(rep, pages):
@@ -336,18 +345,29 @@ def check(rep, pages):
     def money(t):
         return sorted(x for x in nums(t) if not x[0].isdigit())
 
-    if not rep.get("morocco"):
-        bad.append("morocco is missing: say if the firm accepts people living in Morocco")
-    for m in rep.get("morocco", []):
-        where, status, proof = f"Morocco, {m['firm']}", m["status"], m.get("proof", [])
+    if isinstance(rep.get("country"), str):
+        rep["country"] = [rep["country"]]
+    country = rep.get("country")
+    if country is None:
+        bad.append("country is missing: ask which country the user lives in. Write [] only if they don't want to say")
+    elif not country and rep.get("access"):
+        bad.append("access: leave it out when there is no country")
+    elif country and not any(map(norm, country)):
+        bad.append("country: write its English name first")
+    elif country and not rep.get("access"):
+        bad.append(f"access is missing: say if the firm accepts people living in {country[0]}")
+    for m in rep.get("access", []) if country and any(map(norm, country)) else []:
+        where, status, proof = f"{country[0]}, {m['firm']}", m["status"], m.get("proof", [])
         prove(where, [status, m.get("text", "")], proof)
-        named = any("morocc" in q.lower() for _, q in proof)
+        named = any(names(country, q) for _, q in proof)
         if status not in ("Accepted", "Not accepted", "Not on the banned list", "Not stated"):
             bad.append(f"{where}: unknown status {status}")
         elif status in ("Accepted", "Not accepted") and not named:
-            bad.append(f"{where}: '{status}' needs a quote that names Morocco")
-        elif status == "Not on the banned list" and any(near(q, pages.get(u, "")) for u, q in proof):
-            bad.append(f"{where}: Morocco is named in or right next to the quoted list, read it again")
+            bad.append(f"{where}: '{status}' needs a quote that names {country[0]}")
+        elif status == "Accepted" and any(banned(q, pages.get(u, "")) for u, q in proof):
+            bad.append(f"{where}: says Accepted, but the page says no or sets a limit there")
+        elif status == "Not on the banned list" and any(near(country, q, pages.get(u, "")) for u, q in proof):
+            bad.append(f"{where}: {country[0]} is named in or right next to the quoted list, read it again")
     for p in rep.get("plans", []):
         limits = [x for x in (p.get("max_loss"), p.get("daily_loss"), *p.get("targets", [])) if x]
         prove(p["name"], [p["price"], *(f"${x}" if p.get("unit") == "$" else f"{x}%" for x in limits)], p.get("proof", []))

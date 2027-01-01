@@ -30,6 +30,7 @@ Ask in plain words:
 
 - `check the price of the5ers summer plan 100k`
 - `ftmo rules`
+- `can I join ftmo from spain`
 - `compare 100k prices: ftmo and the5ers`
 
 The PDF is saved in `Documents/propsearch`.
@@ -37,7 +38,7 @@ The PDF is saved in `Documents/propsearch`.
 ## Good to know
 
 - It reads public pages only. If a site blocks it, it says so and doesn't work around it.
-- Every report also checks if people living in Morocco can join. Other countries are not supported yet.
+- It asks which country you live in, and checks if the firm accepts people from there.
 - It is not linked to any prop firm and is not financial advice. The price at checkout is the final one.
 
 ## Test
