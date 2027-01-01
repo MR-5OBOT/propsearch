@@ -98,6 +98,36 @@ def moved(url):
     raise p.Left("this link leaves x.com and goes to y.com")
 
 
+# a slow page is tried again without waiting, and never stops the others
+import subprocess
+calls, real = [], (p.get, p.chrome, p.landed, p.render)
+p.landed = lambda log: "https://x.com/"
+
+
+def fake(first, second):
+    answers = [first, second]
+    p.chrome = lambda *a: (calls.append("--virtual-time-budget=20000" in a), answers.pop(0))[1]
+    p.get = lambda url: ""
+    calls.clear()
+    return p.page("https://x.com/slow")
+
+
+full = "<p>" + "word " * 600 + "</p>"
+assert fake(("<p>half</p>", True), (full, True))[1] == "SLOW, parts may be missing" and calls == [True, False]
+assert fake((full, False), None)[1] == "" and calls == [True]
+assert fake(("", True), ("", True)) == (None, "NOT SAVED: too slow, nothing readable after two tries")
+p.get, p.chrome, p.landed, p.render = real
+p.browser, run = lambda: "x", subprocess.run
+
+
+def hang(*a, **k):
+    raise subprocess.TimeoutExpired("x", 40)
+
+
+p.subprocess.run = hang
+assert p.chrome("--dump-dom") == ("", True)
+p.subprocess.run = run
+
 p.get, p.render = moved, lambda url: 1 / 0  # a redirect is never opened again in the browser
 assert p.page("https://x.com/a") == (None, "NOT SAVED: this link leaves x.com and goes to y.com")
 two = p.norm("tab_title: A\nPrice: $10\ntab_title: B\nPrice: $20")

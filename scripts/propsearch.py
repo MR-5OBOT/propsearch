@@ -5,7 +5,7 @@
   propsearch.py fetch <dir> <url> [url ...]   save each official page as text, hidden tabs included
   propsearch.py pdf <dir> <report.json>       check every value against the saved pages, then print
 """
-import concurrent.futures, datetime, glob, gzip, html, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import concurrent.futures, datetime, glob, gzip, html, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -29,9 +29,16 @@ def browser():
 
 
 def chrome(*args):
+    """What the browser prints, and if the page was too slow to finish. The browser gives what it has after 25 seconds."""
+    start = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as prof:
-        return subprocess.run([browser(), "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={prof}", *args],
-                              capture_output=True, timeout=60).stdout.decode("utf8", "ignore")
+        try:
+            r = subprocess.run([browser(), "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={prof}", "--timeout=25000", *args],
+                               capture_output=True, timeout=40)
+        except subprocess.TimeoutExpired:
+            return "", True
+        slow = time.monotonic() - start >= 25
+    return r.stdout.decode("utf8", "ignore"), slow
 
 
 class Left(Exception):
@@ -55,12 +62,15 @@ def landed(log):
 
 def render(url):
     """The page as a browser draws it, only if the tab is still on the same website."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        log = Path(tmp) / "net.json"
-        h = chrome("--virtual-time-budget=20000", f"--log-net-log={log}", "--dump-dom", url)
-        if h:
-            stay(url, landed(log.read_text("utf8", "ignore") if log.exists() else ""))
-    return h
+    for wait in (["--virtual-time-budget=20000"], []):  # waiting for late content can leave a slow page half loaded: then try without
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            log = Path(tmp) / "net.json"
+            h, slow = chrome(*wait, f"--log-net-log={log}", "--dump-dom", url)
+            if h:
+                stay(url, landed(log.read_text("utf8", "ignore") if log.exists() else ""))
+        if not slow or len(" ".join(visible(h) + embedded(h))) >= 1500:
+            break
+    return h, slow
 
 
 def get(url):
@@ -110,7 +120,8 @@ def embedded(h):
 
 
 def page(url):
-    why = ""
+    """The page's text and a note. No text means it was not saved, and the note says why."""
+    why, slow = "", False
     try:
         h = get(url)
     except Left as e:
@@ -120,13 +131,13 @@ def page(url):
     text, data = visible(h), embedded(h)
     if BLOCK.search(h) or len(" ".join(text + data)) < 1500:  # refused or drawn by JavaScript: open it in a plain browser
         try:
-            h = render(url)
+            h, slow = render(url)
         except Left as e:
             return None, f"NOT SAVED: {e}"
         text, data = visible(h), embedded(h)
     if not h or BLOCK.search(h) or len(" ".join(text + data)) < (1500 if why else 200):  # a refused page that stays short is an error page
-        return None, f"BLOCKED or empty ({why or 'nothing readable on the page'})"
-    return "\n".join([*text, "", "== page data, hidden tabs included ==", *data]), ""
+        return None, "NOT SAVED: too slow, nothing readable after two tries" if slow else f"BLOCKED or empty ({why or 'nothing readable on the page'})"
+    return "\n".join([*text, "", "== page data, hidden tabs included ==", *data]), "SLOW, parts may be missing" if slow else ""
 
 
 def fetch(out, urls):
@@ -134,13 +145,13 @@ def fetch(out, urls):
     out.mkdir(parents=True, exist_ok=True)
 
     def one(url):
-        text, err = page(url)
-        if err:
-            return f"{url}  {err}"
+        text, note = page(url)
+        if text is None:
+            return f"{url}  {note}"
         u = urlsplit(url)
         f = out / (re.sub(r"[^a-z0-9]+", "-", (u.hostname.removeprefix("www.") + u.path).lower()).strip("-") + ".txt")
         f.write_text(f"{url}\n{datetime.datetime.now().isoformat(timespec='seconds')}\n{text}")
-        return f"{f}  {len(text) // 1000}k"
+        return f"{f}  {len(text) // 1000}k  {note}".rstrip()
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         print(*ex.map(one, urls), sep="\n")
 
@@ -156,7 +167,7 @@ def links(domain, words):
         except Left:
             raise
         except Exception:
-            home = render(root)
+            home, _ = render(root)
     except Left as e:
         sys.exit(f"STOPPED: {e}. Make sure that is still the same firm, then run links with its new domain.")
     found |= {urljoin(root, html.unescape(x)).split("#")[0] for x in re.findall(r'href="([^"]+)"', home)}
