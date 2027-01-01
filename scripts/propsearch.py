@@ -34,10 +34,38 @@ def chrome(*args):
                               capture_output=True, timeout=60).stdout.decode("utf8", "ignore")
 
 
+class Left(Exception):
+    """The address sent us to a website that isn't the firm's."""
+
+
+def site(url):
+    return base(urlsplit(url).hostname or "")
+
+
+def stay(url, final):
+    if site(final) != site(url):
+        raise Left(f"this link leaves {site(url)} and goes to {site(final) or 'an unknown site'}")
+
+
+def landed(log):
+    """The last address the tab opened, from the browser's own network log. Pages can also jump with JavaScript."""
+    tabs = [x for x in log.splitlines() if '"request_type":"main frame"' in x]
+    return (re.findall(r'"url":"([^"]+)"', tabs[-1]) or [""])[0] if tabs else ""
+
+
+def render(url):
+    """The page as a browser draws it, only if the tab is still on the same website."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        log = Path(tmp) / "net.json"
+        h = chrome("--virtual-time-budget=20000", f"--log-net-log={log}", "--dump-dom", url)
+        if h:
+            stay(url, landed(log.read_text("utf8", "ignore") if log.exists() else ""))
+    return h
+
+
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=25) as r:
-        if base(urlsplit(r.url).hostname or "") != base(urlsplit(url).hostname or ""):
-            raise ValueError(f"left the official site: {r.url}")
+        stay(url, r.url)
         raw = r.read()
     return (gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).decode("utf8", "ignore")
 
@@ -85,11 +113,16 @@ def page(url):
     why = ""
     try:
         h = get(url)
+    except Left as e:
+        return None, f"NOT SAVED: {e}"
     except Exception as e:
         h, why = "", str(e)
     text, data = visible(h), embedded(h)
     if BLOCK.search(h) or len(" ".join(text + data)) < 1500:  # refused or drawn by JavaScript: open it in a plain browser
-        h = chrome("--virtual-time-budget=20000", "--dump-dom", url)
+        try:
+            h = render(url)
+        except Left as e:
+            return None, f"NOT SAVED: {e}"
         text, data = visible(h), embedded(h)
     if not h or BLOCK.search(h) or len(" ".join(text + data)) < (1500 if why else 200):  # a refused page that stays short is an error page
         return None, f"BLOCKED or empty ({why or 'nothing readable on the page'})"
@@ -114,13 +147,18 @@ def fetch(out, urls):
 
 def links(domain, words):
     root = "https://" + re.sub(r"^https?://|/.*$", "", domain)
-    site, found, maps, done = base(urlsplit(root).hostname), {root + "/"}, [root + "/sitemap.xml"], 0
+    found, maps, done = {root + "/"}, [root + "/sitemap.xml"], 0
     try:
-        home = get(root)
-        if BLOCK.search(home):
-            raise ValueError
-    except Exception:
-        home = chrome("--virtual-time-budget=20000", "--dump-dom", root)
+        try:
+            home = get(root)
+            if BLOCK.search(home):
+                raise ValueError
+        except Left:
+            raise
+        except Exception:
+            home = render(root)
+    except Left as e:
+        sys.exit(f"STOPPED: {e}. Make sure that is still the same firm, then run links with its new domain.")
     found |= {urljoin(root, html.unescape(x)).split("#")[0] for x in re.findall(r'href="([^"]+)"', home)}
     try:
         maps = re.findall(r"(?im)^sitemap:\s*(\S+)", get(root + "/robots.txt")) or maps
@@ -135,7 +173,7 @@ def links(domain, words):
         maps += [x for x in locs if ".xml" in x]
         found |= {x for x in locs if ".xml" not in x}
     asset = re.compile(r"\.(css|js|png|jpe?g|svg|webp|avif|ico|woff2?|pdf|mp4)(\?|$)|/_next/|/wp-(content|json|admin)", re.I)
-    keep = [u for u in found if u.startswith("http") and base(urlsplit(u).hostname or "") == site and not asset.search(u)
+    keep = [u for u in found if u.startswith("http") and site(u) == site(root) and not asset.search(u)
             and (not words or any(w.lower() in u.lower() for w in words))]
     print(*sorted(keep, key=lambda u: (-sum(w.lower() in u.lower() for w in words), len(urlsplit(u).path.split("/")), len(u)))[:80], sep="\n")
 
@@ -244,7 +282,9 @@ def near(quote, text):
 
 def check(rep, pages):
     """Every shown value needs a quote that is on an official page and contains the same numbers."""
-    bad, every = [], []
+    bad, every, sites = [], [], rep.get("sites") or []
+    if not sites:
+        bad.append("sites is missing: list the firm's own domain, like the5ers.com")
 
     def prove(where, shown, proof):
         shown = [str(x).strip() for x in shown]
@@ -257,6 +297,8 @@ def check(rep, pages):
                 bad.append(f"{where}: page was not fetched: {url}")
             elif not on_page(quote, pages[url]):
                 bad.append(f"{where}: quote is not on {url}: {quote[:90]}")
+            if site(url) not in sites:
+                bad.append(f"{where}: {site(url)} is not one of the firm's own websites in sites: {sites}")
         quotes = [q for _, q in proof]
         every.extend(quotes)
         lost = sorted(x for x in nums(" | ".join(shown)) if not any(shows(x, q) for q in quotes))

@@ -10,7 +10,7 @@ TAB = "tab_title: $100K ... row_label: Price val_text: $249"
 
 
 def rep(price="$249", quote=TAB, text="Cap $2K", tq="cap $2,000 per cycle"):
-    return {"headline": "One plan", "morocco": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "$100K", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
+    return {"headline": "One plan", "sites": ["x.com"], "morocco": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "$100K", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
             "rules": [{"rule": "Cap", "status": "Limited", "text": text, "proof": [[U, tq]]}, {"rule": "Margin", "status": "Not stated"}]}
 
 
@@ -37,7 +37,7 @@ assert not p.shows("$199", "Fee is €199") and not p.shows("$5", "5%") and not 
 
 def why(text, **part):
     """What the check says about one part of a report, on a page with this text."""
-    return p.check({"headline": "h", "morocco": rep()["morocco"], **part}, {U: p.norm(BAN + ". " + "x " * 900 + text)})
+    return p.check({"headline": "h", "sites": ["x.com"], "morocco": rep()["morocco"], **part}, {U: p.norm(BAN + ". " + "x " * 900 + text)})
 
 
 def plan(text, name, price, quote):
@@ -81,6 +81,25 @@ assert rule("News", "Maybe", "News")
 # "Not stated" stands alone
 assert rule("x", "Not stated", "", "but payouts are capped at $500") and not rule("x", "Not stated", "")
 assert why("x", sheets=[{"title": "$50K", "rows": [{"rule": "Cap", "all": "Not stated, but 50% is usual"}]}])
+# only the firm's own website
+assert p.check({**rep(), "sites": []}, pages) and p.check({**rep(), "sites": ["y.com"]}, pages)
+p.stay("https://x.com/a", "https://help.x.com/b")
+for final in ("https://y.com/a", "https://x.com.y.com/a", ""):
+    try:
+        p.stay("https://x.com/a", final)
+        raise SystemExit(f"{final!r} should be refused")
+    except p.Left:
+        pass
+tab = '{"params":{"request_type":"main frame","url":"%s"}},\n{"params":{"request_type":"other","url":"https://cdn.net/a.js"}},\n'
+assert p.landed(tab % "https://x.com/a" + tab % "https://y.com/") == "https://y.com/" and p.landed("") == ""
+
+
+def moved(url):
+    raise p.Left("this link leaves x.com and goes to y.com")
+
+
+p.get, p.render = moved, lambda url: 1 / 0  # a redirect is never opened again in the browser
+assert p.page("https://x.com/a") == (None, "NOT SAVED: this link leaves x.com and goes to y.com")
 two = p.norm("tab_title: A\nPrice: $10\ntab_title: B\nPrice: $20")
 assert p.on_page("tab_title: A ... Price: $10", two) and not p.on_page("tab_title: A ... Price: $20", two)  # right tab only
 assert p.base("help.ftmo.com") == "ftmo.com" and p.base("www.a.co.uk") == "a.co.uk"
