@@ -6,14 +6,17 @@ BAN = "we can not accept: Cuba, Iran, Syria"
 pages = {U: p.norm(BAN + ". " + "x " * 900 + "tab_title: $100K\nrow_label: Price\nval_text: $249\nMaximum Loss: 6% of your initial balance. Cap $2,000 per cycle")}
 
 
-def rep(price="$249", quote="row_label: Price val_text: $249", text="Cap $2K", tq="cap $2,000 per cycle"):
-    return {"headline": "One plan", "morocco": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "A", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
+TAB = "tab_title: $100K ... row_label: Price val_text: $249"
+
+
+def rep(price="$249", quote=TAB, text="Cap $2K", tq="cap $2,000 per cycle"):
+    return {"headline": "One plan", "morocco": [{"firm": "A", "status": "Not on the banned list", "proof": [[U, BAN]]}], "plans": [{"name": "$100K", "price": price, "max_loss": 6, "proof": [[U, quote], [U, "maximum loss: 6% of your initial balance"]]}],
             "rules": [{"rule": "Cap", "status": "Limited", "text": text, "proof": [[U, tq]]}, {"rule": "Margin", "status": "Not stated"}]}
 
 
 assert p.check(rep(), pages) == []
 assert p.check(rep(price="$239"), pages)                          # number not in the quote
-assert p.check(rep(quote="row_label: Price val_text: $24"), pages)  # cut number is not a match
+assert p.check(rep(quote=TAB[:-1]), pages)  # cut number is not a match
 assert p.check(rep(text="Cap $3K"), pages)
 assert p.check({**rep(), "rules": [{"rule": "News", "status": "Allowed", "text": "Yes"}]}, pages)  # claim without proof
 assert p.check({**rep(), "headline": "Only $99"}, pages)
@@ -25,6 +28,59 @@ assert p.check({**rep(), "morocco": []}, pages)            # the Morocco answer 
 assert not ma("Not stated", []) and ma("Accepted", [[U, BAN]])  # "Accepted" must name Morocco
 assert ma("Not on the banned list", [[U, BAN]], BAN + ", Morocco")  # list quoted without its last country
 assert not ma("Not accepted", [[U, "Syria, Morocco"]], BAN + ", Morocco")
+
+# the same number with another sign is another value
+assert p.norm("$ 2,000") == p.norm("2K USD") == p.norm("$2000") == p.norm("2000 $") and p.norm("199€") == p.norm("€ 199") == p.norm("EUR 199")
+assert p.shows("$249", "Price USD: 249") and p.shows("5%", "Loss (%): 5") and not p.shows("$249", "Price: 249")
+assert not p.shows("$199", "Fee is €199") and not p.shows("$5", "5%") and not p.shows("5%", "$5") and not p.shows("$199", "C$199")
+
+
+def why(text, **part):
+    """What the check says about one part of a report, on a page with this text."""
+    return p.check({"headline": "h", "morocco": rep()["morocco"], **part}, {U: p.norm(BAN + ". " + "x " * 900 + text)})
+
+
+def plan(text, name, price, quote):
+    return why(text, plans=[{"name": name, "price": price, "proof": [[U, quote]]}])
+
+
+# a price belongs to the plan's own size
+cards = "Starter $50K plan Price $249 Daily loss $2,500 Pro $100K plan Price $449 Daily loss $5,000 Max $200K plan Price $899"
+assert not plan(cards, "$50K", "$249", "$50K plan Price $249") and not plan(cards, "$100K", "$449", "$100K ... $449")
+assert plan(cards, "$50K", "$449", "$50K plan ... Price $449") and plan(cards, "$100K", "$249", "Price $249 ... $100K plan")
+assert plan(cards, "$50K", "$249", "Price $249") and plan(cards, "Starter", "$249", "$50K plan Price $249")  # size left out
+table = "Account size $10K $25K $50K $100K Price $79 $149 $249 $449 Max loss 6% 6% 6% 6%"
+assert not plan(table, "$50K", "$249", "Account size $10K $25K $50K $100K Price $79 $149 $249 $449")
+assert plan(table, "$100K", "$249", "Account size $10K $25K $50K $100K Price $79 $149 $249 $449")  # next column
+assert plan(table, "$100K", "$79", "$100K Price $79")  # a cut row hides the other columns
+rows = "$50K $249 $2,500 $5,000 $100K $449 $5,000 $10,000 $200K $899 $10,000 $20,000"
+assert not plan(rows, "$100K", "$449", "$100K $449") and plan(rows, "$100K", "$899", "$100K ... $899")
+faq = "The fee is $249 for a $50K account and $449 for a $100K account"
+assert not plan(faq, "$50K", "$249", "$249 for a $50K account") and plan(faq, "$50K", "$449", "$50K account and $449")
+assert why(cards, sheets=[{"title": "$50K", "sub": "$449, paid once.", "rows": [], "proof": [[U, "$50K plan ... Price $449"]]}])
+assert why(cards, conflicts=[{"title": "$50K has two prices", "values": [{"value": "$449", "proof": [[U, "$100K plan Price $449"]]}]}])
+
+
+def rule(text, status, quote, more=""):
+    return why(text, rules=[{"rule": "News", "status": status, "text": more, "proof": [[U, quote]] if quote else []}])
+
+
+# the status must agree with the quote
+assert rule("News trading is not allowed", "Allowed", "News trading is not allowed")
+assert rule("News trading is not allowed", "Allowed", "allowed") and rule("EAs will not be allowed", "Allowed", "be allowed")  # "not" cut off
+assert rule("You can't use EAs", "Allowed", "You can't use EAs") and rule("News trading is allowed", "Not allowed", "News trading is allowed")
+assert not rule("News trading is allowed", "Allowed", "News trading is allowed")
+assert not rule("There are no restrictions on news trading", "Allowed", "There are no restrictions on news trading")
+assert not rule("Hedging is strictly prohibited", "Not allowed", "Hedging is strictly prohibited")
+assert rule("Copy trading is no longer permitted", "Allowed", "Copy trading is no longer permitted")
+assert rule("FTMO restricts orders around news", "Allowed", "FTMO restricts orders around news")
+assert not rule("It does not have any restrictions on weekends", "Allowed", "It does not have any restrictions on weekends")
+ask = "Is news trading allowed? Yes, on every plan"
+assert rule(ask, "Allowed", "Is news trading allowed?") and rule(ask, "Allowed", "Is news trading allowed") and not rule(ask, "Allowed", ask)
+assert rule("News", "Maybe", "News")
+# "Not stated" stands alone
+assert rule("x", "Not stated", "", "but payouts are capped at $500") and not rule("x", "Not stated", "")
+assert why("x", sheets=[{"title": "$50K", "rows": [{"rule": "Cap", "all": "Not stated, but 50% is usual"}]}])
 two = p.norm("tab_title: A\nPrice: $10\ntab_title: B\nPrice: $20")
 assert p.on_page("tab_title: A ... Price: $10", two) and not p.on_page("tab_title: A ... Price: $20", two)  # right tab only
 assert p.base("help.ftmo.com") == "ftmo.com" and p.base("www.a.co.uk") == "a.co.uk"
