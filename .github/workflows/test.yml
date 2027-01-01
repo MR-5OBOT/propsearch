@@ -1,0 +1,23 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.x"]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python scripts/test_propsearch.py
+      - run: python scripts/test_browser.py
+      - name: Edge
+        run: python scripts/test_browser.py
+        env:
+          PROPSEARCH_BROWSER: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe

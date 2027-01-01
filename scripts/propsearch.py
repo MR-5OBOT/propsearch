@@ -5,7 +5,7 @@
   propsearch.py fetch <dir> <url> [url ...]   save each official page as text, hidden tabs included
   propsearch.py pdf <dir> <report.json>       check every value against the saved pages, then print
 """
-import concurrent.futures, datetime, glob, gzip, html, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
+import concurrent.futures, contextlib, datetime, glob, gzip, html, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -21,17 +21,33 @@ def base(host):
 
 
 def browser():
-    found = sorted(glob.glob(str(Path.home() / ".cache/ms-playwright/chromium*/*/chrome-headless-shell"))
-                   + glob.glob(str(Path.home() / ".cache/ms-playwright/chromium*/*/chrome")))
-    names = ("chromium", "google-chrome-stable", "google-chrome", "brave", "brave-browser", "helium-browser")
-    exe = os.environ.get("PROPSEARCH_BROWSER") or (found and found[-1]) or next(filter(None, map(shutil.which, names)), None)
-    return exe or sys.exit("No Chromium browser found. Install one, or set PROPSEARCH_BROWSER to its path.")
+    home, env = Path.home(), os.environ.get
+    places = [p for f in ("chrome-headless-shell", "chrome") for p in sorted(glob.glob(str(home / ".cache/ms-playwright/chromium*/*" / f)), reverse=True)]
+    places += filter(None, map(shutil.which, ("chromium", "google-chrome-stable", "google-chrome", "brave", "brave-browser",
+                                              "helium-browser", "microsoft-edge-stable", "microsoft-edge")))
+    places += [f"{top}/Applications/{app}.app/Contents/MacOS/{app}" for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
+               for top in ("", home)]
+    places += [f"{env(top)}/{exe}" for exe in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe",
+                                               "BraveSoftware/Brave-Browser/Application/brave.exe", "Chromium/Application/chrome.exe")
+               for top in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if env(top)]
+    exe = env("PROPSEARCH_BROWSER") or next(filter(os.path.isfile, places), None)
+    return exe or sys.exit("No Chromium browser found. Install Chrome, Edge or Brave, or set PROPSEARCH_BROWSER to its path.")
+
+
+@contextlib.contextmanager
+def tempdir():
+    """A temp folder. On Windows the browser can hold a file for a moment, so a failed delete is not an error."""
+    path = tempfile.mkdtemp()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def chrome(*args):
     """What the browser prints, and if the page was too slow to finish. The browser gives what it has after 25 seconds."""
     start = time.monotonic()
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as prof:
+    with tempdir() as prof:
         try:
             r = subprocess.run([browser(), "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={prof}", "--timeout=25000", *args],
                                capture_output=True, timeout=40)
@@ -63,7 +79,7 @@ def landed(log):
 def render(url):
     """The page as a browser draws it, only if the tab is still on the same website."""
     for wait in (["--virtual-time-budget=20000"], []):  # waiting for late content can leave a slow page half loaded: then try without
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        with tempdir() as tmp:
             log = Path(tmp) / "net.json"
             h, slow = chrome(*wait, f"--log-net-log={log}", "--dump-dom", url)
             if h:
@@ -150,7 +166,7 @@ def fetch(out, urls):
             return f"{url}  {note}"
         u = urlsplit(url)
         f = out / (re.sub(r"[^a-z0-9]+", "-", (u.hostname.removeprefix("www.") + u.path).lower()).strip("-") + ".txt")
-        f.write_text(f"{url}\n{datetime.datetime.now().isoformat(timespec='seconds')}\n{text}")
+        f.write_text(f"{url}\n{datetime.datetime.now().isoformat(timespec='seconds')}\n{text}", "utf8")
         return f"{f}  {len(text) // 1000}k  {note}".rstrip()
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         print(*ex.map(one, urls), sep="\n")
@@ -395,9 +411,9 @@ def check(rep, pages):
 
 
 def pdf(folder, report):
-    rep, pages, times = json.loads(Path(report).read_text()), {}, {}
+    rep, pages, times = json.loads(Path(report).read_text("utf8")), {}, {}
     for f in Path(folder).glob("*.txt"):
-        url, when, text = f.read_text().split("\n", 2)
+        url, when, text = f.read_text("utf8").split("\n", 2)
         pages[url], times[url] = norm(text), datetime.datetime.fromisoformat(when)
     bad = check(rep, pages)
     if bad:
@@ -408,18 +424,19 @@ def pdf(folder, report):
         sys.exit("NOT PRINTED. The saved pages are over 2 hours old. Fetch them again.")
     rep.update(checked=f"{oldest.day} {oldest:%B %Y, %H:%M}", pages=used)
     data = json.dumps(rep, ensure_ascii=False).replace("<", "\\u003c")
-    page_html = (Path(__file__).parent.parent / "template.html").read_text().replace("__DATA__", data)
+    page_html = (Path(__file__).parent.parent / "template.html").read_text("utf8").replace("__DATA__", data)
     OUT.mkdir(parents=True, exist_ok=True)
     name = re.sub(r"[^a-z0-9]+", "-", f"{rep['firm']} {rep['topic']}".lower()).strip("-")
     out = OUT / f"{name}-{oldest:%Y-%m-%d-%H%M}.pdf"
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempdir() as tmp:
         src = Path(tmp) / "report.html"
-        src.write_text(page_html)
+        src.write_text(page_html, "utf8")
         chrome("--virtual-time-budget=8000", "--no-pdf-header-footer", f"--print-to-pdf={out}", src.as_uri())
     print(out if out.exists() and out.stat().st_size > 5000 else sys.exit("The browser did not make the PDF."))
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf8")  # Windows can't print every sign otherwise
     a = sys.argv[1:]
     if len(a) >= 2 and a[0] == "links":
         links(a[1], a[2:])
